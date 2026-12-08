@@ -1,0 +1,13 @@
+#!name=塔斯汀签到
+#!desc=塔斯汀小程序自动签到。开启 MitM 后打开小程序自动获取 user-token；也可在插件设置里手动填 tastien_user_token
+#!author=tfannny
+#!homepage=https://github.com/tfannny/scripts
+
+#!input=tastien_user_token
+
+[Script]
+http-request https:\/\/sss-web\.tastientech\.com script-path=https://cdn.jsdelivr.net/gh/tfannny/scripts@main/%E5%A1%94%E6%96%AF%E6%B1%80/tastien-checkin.loon.js, tag=塔斯汀获取Token, requires-body=false, enable=true
+cron "10 0 * * *" script-path=https://cdn.jsdelivr.net/gh/tfannny/scripts@main/%E5%A1%94%E6%96%AF%E6%B1%80/tastien-checkin.loon.js, tag=塔斯汀签到, enable=true
+
+[MITM]
+hostname = sss-web.tastientech.com
