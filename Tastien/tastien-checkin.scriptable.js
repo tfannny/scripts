@@ -20,6 +20,13 @@
 */
 
 const KEY = "tastien_user_token";
+// false = 存 App 沙盒（默认，无需 iCloud）
+// true  = 存 iCloud Drive/Scriptable，可在「文件」App 或 Mac 访达里直接查看/编辑
+const USE_ICLOUD = false;
+
+// 默认全程不弹窗：结果走通知 + 快捷指令输出 + 控制台
+// 想手动看弹窗：在手动运行时加 ?alert=1（自动化里永远不弹）
+const SHOW_ALERT = false;
 const CONFIG_NAME = "tastien-checkin.json";
 const BASE = "https://sss-web.tastientech.com";
 const API_VERSION = "3.16.0";
@@ -28,6 +35,7 @@ const UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49 NetType/WIFI Language/zh_CN miniProgram";
 
 const params = (args.queryParameters || {});
+const uiMode = SHOW_ALERT || String(params.alert || "") === "1";
 const action = (params.action || "").toLowerCase();
 
 if (action === "save") {
@@ -49,6 +57,28 @@ if (action === "save") {
     "Keychain：" + (kcToken ? mask(kcToken) : "无"),
   ];
   await finish(lines.join("\n"));
+} else if (action === "path") {
+  const path = configPath();
+  let exists = false;
+  try {
+    exists = fileManager().fileExists(path);
+  } catch (e) {
+    exists = false;
+  }
+  await finish(path + "\n文件存在：" + (exists ? "是" : "否"));
+} else if (action === "raw") {
+  const path = configPath();
+  const fm = fileManager();
+  const text = fm.fileExists(path) ? fm.readString(path) : "文件还不存在，先 ?action=save&token=xxx";
+  console.log("配置文件内容：\n" + text);
+  if (uiMode && fm.fileExists(path) && !config.runsInShortcut) {
+    try {
+      QuickLook.present(fm.readString(path));
+    } catch (e) {
+      // QuickLook 不可用就算了
+    }
+  }
+  await finish(text);
 } else if (action === "clear") {
   Keychain.remove(KEY);
   removeConfig();
@@ -64,6 +94,18 @@ if (action === "save") {
       await finish("❌ " + ((e && e.message) || String(e)));
     }
   }
+}
+
+// Scriptable 没有 setTimeout，退化成忙等（仅重试时用，毫秒级可接受）
+function sleep(ms) {
+  if (typeof setTimeout === "function") {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    // busy wait
+  }
+  return Promise.resolve();
 }
 
 // 容忍快捷指令传文本、JSON 文本或字典三种形式
@@ -118,6 +160,8 @@ async function resolveToken() {
     Keychain.set(KEY, clip);
     return clip;
   }
+
+  if (config.runsInShortcut) return ""; // 自动化里绝不弹输入框
 
   const alert = new Alert();
   alert.title = "塔斯汀签到";
@@ -193,7 +237,7 @@ async function request(method, path, token, body, retries = 2) {
       const msg = (e && e.message) || "";
       const retryable = /过于频繁|timeout|网络|Network|连接/.test(msg);
       if (!retryable || attempt >= retries) throw e;
-      await new Promise((r) => setTimeout(r, 3000 * attempt));
+      await sleep(2500 * attempt);
     }
   }
 }
@@ -231,14 +275,18 @@ async function requestOnce(method, path, token, body) {
   return json.result;
 }
 
+function fileManager() {
+  return USE_ICLOUD ? FileManager.iCloud() : FileManager.local();
+}
+
 function configPath() {
-  const fm = FileManager.local();
+  const fm = fileManager();
   return fm.joinPath(fm.documentsDirectory(), CONFIG_NAME);
 }
 
 function readConfigToken() {
   try {
-    const fm = FileManager.local();
+    const fm = fileManager();
     const path = configPath();
     if (!fm.fileExists(path)) return "";
     const obj = JSON.parse(fm.readString(path));
@@ -250,7 +298,7 @@ function readConfigToken() {
 
 function writeConfigToken(token) {
   try {
-    const fm = FileManager.local();
+    const fm = fileManager();
     fm.writeString(configPath(), JSON.stringify({ token: token }, null, 2));
     return true;
   } catch (e) {
@@ -260,7 +308,7 @@ function writeConfigToken(token) {
 
 function removeConfig() {
   try {
-    const fm = FileManager.local();
+    const fm = fileManager();
     const path = configPath();
     if (fm.fileExists(path)) fm.remove(path);
   } catch (e) {
@@ -281,7 +329,7 @@ async function finish(text) {
     // 没给通知权限就算了
   }
 
-  if (!config.runsInShortcut) {
+  if (uiMode && !config.runsInShortcut) {
     const alert = new Alert();
     alert.title = "塔斯汀签到";
     alert.message = text;
